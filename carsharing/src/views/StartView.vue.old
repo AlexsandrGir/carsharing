@@ -1,0 +1,149 @@
+<template>
+  <div class="start-container">
+    <img src="@/assets/shark-drive.png" alt="Logo" class="top-logo" />
+
+    <img src="@/assets/main-car.png" alt="Carsharing" class="bg-img" />
+    
+    <div class="dark-overlay"></div>
+
+    <h1 class="welcome-text">Привет, {{ userName }}!</h1>
+
+    <p class="luxury-text">Остался один клик<br>до роскоши</p>
+
+    <button @click="goToMap" class="start-btn">
+      <span class="btn-text">Поехали</span>
+    </button>
+  </div>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      userName: 'гость'
+    }
+  },
+  mounted() {
+    const tg_user = window.Telegram?.WebApp?.initDataUnsafe?.user;
+    if (tg_user?.first_name) {
+      this.userName = tg_user.first_name;
+    }
+  },
+  methods: {
+    goToMap() {
+      this.$router.push('/map');
+    }
+  }
+}
+</script>
+
+<style scoped>
+@font-face {
+  font-family: 'Gros Ventre';
+  src: url('@/assets/fonts/GrosVentre.ttf') format('truetype');
+  font-weight: 600;
+  font-display: swap;
+}
+
+.start-container {
+  position: relative;
+  height: 100dvh;
+  width: 100vw;
+  background-color: #191C21;
+  overflow: hidden;
+}
+
+.bg-img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
+}
+
+.dark-overlay {
+  position: absolute;
+  inset: 0;
+  /* Сделали градиент чуть выше, чтобы текст точно не терялся */
+  background: linear-gradient(to bottom, 
+    transparent 0%, 
+    rgba(25, 28, 33, 0.3) 40%, 
+    rgba(25, 28, 33, 0.9) 70%, 
+    #191C21 100%
+  );
+  z-index: 2;
+}
+
+.top-logo {
+  position: absolute;
+  top: 4.8%; 
+  left: 9.5%;
+  z-index: 10;
+  width: 28vw;
+}
+
+.welcome-text {
+  position: absolute;
+  top: 70%; /* Немного подняли, чтобы не теснить кнопку */
+  left: 10.9%;
+  z-index: 10;
+  font-family: 'Gros Ventre', sans-serif;
+  font-weight: 600;
+  font-size: 5.45vw; 
+  line-height: 80%;
+  color: white;
+  margin: 0;
+  white-space: nowrap; 
+}
+
+.luxury-text {
+  position: absolute;
+  top: 75%; /* Немного подняли */
+  left: 10.9%;
+  width: 80%;
+  z-index: 10;
+  font-family: 'Gros Ventre', sans-serif;
+  font-weight: 600;
+  font-size: 6.8vw; 
+  line-height: 80%;
+  color: white;
+  margin: 0;
+}
+
+.start-btn {
+  position: absolute;
+  /* Значение 85-86% — самое безопасное для iPhone с "челками" */
+  top: 86%; 
+  left: 50%;
+  transform: translateX(-50%);
+  width: 46.8vw;
+  height: 42px; /* Фиксированная высота часто надежнее для кнопок */
+  z-index: 10;
+  background-color: #4DA3DE;
+  border-radius: 31px;
+  border: none;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+  /* Тень, чтобы кнопка выделялась */
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+}
+
+.btn-text {
+  font-family: 'Gros Ventre', sans-serif;
+  font-weight: 600;
+  font-size: 6.8vw;
+  line-height: 80%;
+  color: white;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.start-btn:active {
+  transform: translateX(-50%) scale(0.96);
+}
+</style>

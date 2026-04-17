@@ -1,0 +1,248 @@
+<template>
+  <div class="unlock-container" :class="{ 'final-bg': isFinalState }">
+    
+    <transition name="fade">
+      <div v-if="isFinalState" class="next-btn-wrapper" @click="goToMain">
+        <img src="@/assets/next.png" class="next-icon" />
+      </div>
+    </transition>
+
+    <transition name="fade">
+      <div v-if="isFinalState" class="model-title-container">
+        <span class="brand-line">Mercedes-Benz</span>
+        <span class="model-line">{{ modelSubName }}</span>
+      </div>
+    </transition>
+
+    <transition name="fade">
+      <div v-if="!isFinalState" class="neon-bg"></div>
+    </transition>
+
+    <div class="car-wrapper" :class="{ 'car-final': isFinalState }">
+      <img :src="blackCarImage" class="car-img car-base" />
+      <img 
+        :src="colorCarImage" 
+        class="car-img car-overlay" 
+        :class="{ 'show-color': isUnlocked }" 
+      />
+    </div>
+
+    <button 
+      class="action-btn" 
+      :class="{ 'btn-active': isUnlocked }"
+      @click="toggleUnlock"
+    >
+      <img :src="isUnlocked ? openIcon : closeIcon" class="btn-icon" />
+      <span class="btn-text">{{ isUnlocked ? 'Закрыть' : 'Открыть' }}</span>
+    </button>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+
+import blackFront from '@/assets/black_front.png'
+import blackFrontAmg from '@/assets/black_front_amg.png'
+import front from '@/assets/front.png'
+import frontAmg from '@/assets/front_amg.png'
+import openIcon from '@/assets/open.png'
+import closeIcon from '@/assets/close.png'
+
+const route = useRoute()
+const router = useRouter()
+
+const isUnlocked = ref(false)
+const isFinalState = ref(false)
+const fullCarModel = ref(route.query.model || 'Mercedes-Benz G-63 AMG')
+
+// Логика отделения модели от бренда
+const modelSubName = computed(() => {
+  return fullCarModel.value.replace(/Mercedes-Benz/gi, '').trim()
+})
+
+const isAMG = computed(() => fullCarModel.value.toLowerCase().includes('amg'))
+const blackCarImage = computed(() => isAMG.value ? blackFrontAmg : blackFront)
+const colorCarImage = computed(() => isAMG.value ? frontAmg : front)
+
+let finalTimer = null
+
+const toggleUnlock = () => {
+  if (window.Telegram?.WebApp?.HapticFeedback) {
+    window.Telegram.WebApp.HapticFeedback.impactOccurred('medium')
+  }
+
+  if (!isUnlocked.value) {
+    isUnlocked.value = true
+    finalTimer = setTimeout(() => {
+      if (isUnlocked.value) isFinalState.value = true
+    }, 1200)
+  } else {
+    isUnlocked.value = false
+    isFinalState.value = false
+    if (finalTimer) clearTimeout(finalTimer)
+  }
+}
+
+const goToMain = () => {
+  // Переходим на экран управления поездкой
+  router.push({
+    path: '/control', // Убедись, что такой путь прописан в router/index.js
+    query: { model: fullCarModel.value }
+  })
+}
+</script>
+
+<style scoped>
+.unlock-container {
+  width: 100vw;
+  height: 100dvh;
+  background: #000000;
+  position: relative;
+  overflow: hidden;
+  transition: background 0.8s ease-in-out;
+  display: flex;
+  justify-content: center;
+}
+
+.final-bg {
+  background: #191C21 !important;
+}
+
+/* Свечение (верхняя половина, размытые края) */
+.neon-bg {
+  position: absolute;
+  width: 80vw;
+  height: 30vh;
+  top: 15vh;
+  left: 50%;
+  transform: translateX(-50%);
+  background: radial-gradient(
+    circle, 
+    rgba(255, 255, 255, 0.3) 0%, 
+    rgba(255, 255, 255, 0) 75%
+  );
+  filter: blur(70px);
+  backdrop-filter: blur(120px);
+  -webkit-backdrop-filter: blur(120px);
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Контейнер заголовка */
+.model-title-container {
+  position: absolute;
+  width: 90%;
+  top: 20vh; /* Учитываем Dynamic Island */
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  z-index: 10;
+  text-align: center;
+}
+
+.brand-line {
+  font-family: 'Montserrat', sans-serif;
+  font-weight: 500;
+  font-size: 34px;
+  line-height: 110%;
+  color: #FFFFFF;
+}
+
+.model-line {
+  font-family: 'Montserrat', sans-serif;
+  font-weight: 400;
+  font-size: 24px; /* Чуть меньше шрифт для второй строки */
+  line-height: 120%;
+  color: rgba(255, 255, 255, 0.8);
+  margin-top: 5px;
+}
+
+.car-wrapper {
+  position: absolute;
+  width: 263.77px;
+  height: 239px;
+  top: 50vh;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  transition: all 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 5;
+}
+
+.car-final {
+  width: 334.44px;
+  height: 310px;
+  top: 55vh;
+}
+
+.car-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.car-overlay {
+  opacity: 0;
+  transition: opacity 0.6s ease-in-out;
+}
+
+.show-color {
+  opacity: 1;
+}
+
+.action-btn {
+  position: absolute;
+  width: 190px;
+  height: 48px;
+  bottom: calc(80px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 31px;
+  border: 1px solid #5D6167;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  z-index: 20;
+}
+
+.btn-active {
+  background: #4DA3DE !important;
+  border: 1px solid transparent !important;
+}
+
+.btn-text {
+  font-family: 'Gros Ventre';
+  font-weight: 600;
+  font-size: 20px;
+  color: #FFFFFF;
+}
+
+.next-btn-wrapper {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  top: calc(40px + env(safe-area-inset-top));
+  right: 20px;
+  border: 2px solid #FFFFFF;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 25;
+}
+
+.fade-enter-active, .fade-leave-active {
+  transition: opacity 0.8s ease;
+}
+.fade-enter-from, .fade-leave-to {
+  opacity: 0;
+}
+</style>

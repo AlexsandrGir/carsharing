@@ -1,0 +1,176 @@
+<template>
+  <div class="profile-container">
+    <header class="header">
+      <img src="@/assets/shark-drive.png" class="logo-shark" />
+    </header>
+
+    <main class="profile-content">
+      <div class="avatar-section">
+        <div class="avatar-border">
+          <img :src="userPhoto" @error="onAvatarError" alt="Avatar" class="user-avatar" />
+        </div>
+      </div>
+
+      <h1 class="user-name font-gros">{{ userName }}</h1>
+
+      <section class="payment-section">
+        <div class="payment-header">
+          <span class="payment-title font-gros">Способ оплаты</span>
+          <div class="plus-btn" @click="goToAddCard">
+            <div class="plus-line horizontal"></div>
+            <div class="plus-line vertical"></div>
+          </div>
+        </div>
+
+        <div class="cards-slider-container">
+          <div class="cards-track">
+            <img src="@/assets/visa_card.png" class="card-item" alt="Visa" />
+            <img src="@/assets/mir_card.png" class="card-item" alt="Mir" />
+          </div>
+        </div>
+      </section>
+
+      <section class="history-section">
+        <h2 class="history-title font-gros">История поездок</h2>
+        
+        <div class="trips-list">
+          <div v-for="(trip, index) in lastTrips" :key="index" class="trip-card">
+            <div class="trip-row">
+              <span class="trip-date font-mont">{{ trip.date }} / {{ trip.time }}</span>
+              <span class="trip-cost font-gros">{{ trip.cost }} ₽</span>
+            </div>
+            <div class="trip-row secondary">
+              <span class="trip-car-info font-mont">{{ trip.car }} / {{ trip.duration }}</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="footer-nav">
+      <div class="nav-bar">
+        <img :src="activeTab === 'b1' ? b1_on : b1_off" class="nav-icon" @click="activeTab = 'b1'" />
+        <img :src="activeTab === 'b2' ? b2_on : b2_off" class="nav-icon" @click="goToControl" />
+        <img :src="activeTab === 'b3' ? b3_on : b3_off" class="nav-icon" @click="goToMap" />
+      </div>
+    </nav>
+  </div>
+</template>
+
+<script setup>
+import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+
+import b1_off from '@/assets/b1_off.png'; import b1_on from '@/assets/b1_on.png'
+import b2_off from '@/assets/b2_off.png'; import b2_on from '@/assets/b2_on.png'
+import b3_off from '@/assets/b3_off.png'; import b3_on from '@/assets/b3_on.png'
+
+const router = useRouter()
+
+// Устанавливаем b3 как активную вкладку (Карта), чтобы b1 была в состоянии OFF
+const activeTab = ref('b3') 
+
+const userName = ref('Водитель Акулы')
+const userPhoto = ref('https://ui-avatars.com/api/?name=U&background=4DA3DE&color=fff')
+
+const lastTrips = ref([
+  { date: '12.05.2024', time: '14:20', cost: '1450', car: 'Mercedes G-63', duration: '45 мин' },
+  { date: '10.05.2024', time: '09:15', cost: '890', car: 'E-Class', duration: '20 мин' },
+  { date: '08.05.2024', time: '21:00', cost: '2100', car: 'Mercedes G-63', duration: '1 ч 10 мин' }
+])
+
+onMounted(() => {
+  const tg = window.Telegram?.WebApp
+  if (tg?.initDataUnsafe?.user) {
+    const u = tg.initDataUnsafe.user
+    userName.value = `${u.first_name} ${u.last_name || ''}`
+    if (u.photo_url) userPhoto.value = u.photo_url
+  }
+})
+
+const goToAddCard = () => {
+  window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('light')
+  router.push('/add-card')
+}
+const goToMap = () => router.push('/')
+const goToControl = () => router.push({ name: 'unlock' })
+const onAvatarError = () => { userPhoto.value = 'https://ui-avatars.com/api/?name=U&background=4DA3DE&color=fff' }
+</script>
+
+<style scoped>
+.profile-container {
+  width: 100vw; height: 100dvh; background: #191C21;
+  display: flex; flex-direction: column; overflow: hidden; color: #FFFFFF;
+}
+
+.font-gros { font-family: 'Gros Ventre', sans-serif; font-weight: 600; }
+.font-mont { font-family: 'Montserrat', sans-serif; font-weight: 500; }
+
+.header { padding: calc(46px + env(safe-area-inset-top)) 48px 10px; }
+.logo-shark { width: 102px; opacity: 0.5; }
+
+.profile-content {
+  flex: 1; overflow-y: auto; display: flex; flex-direction: column;
+  padding-bottom: 120px;
+}
+
+.avatar-section { display: flex; justify-content: center; margin-top: 20px; }
+.avatar-border {
+  width: 137px; height: 137px; border: 3.42px solid #FFFFFF; border-radius: 50%;
+  overflow: hidden; display: flex; align-items: center; justify-content: center;
+}
+.user-avatar { width: 100%; height: 100%; object-fit: cover; }
+
+.user-name { font-size: 30px; text-align: center; margin: 20px 0 40px; }
+
+.payment-section { margin-bottom: 40px; }
+.payment-header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 0 48px; margin-bottom: 20px;
+}
+.payment-title { font-size: 24px; }
+
+/* Стили чистого плюса */
+.plus-btn {
+  width: 24px; height: 24px;
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+}
+.plus-line {
+  position: absolute;
+  background-color: #FFFFFF;
+  border-radius: 2px;
+}
+.plus-line.horizontal {
+  width: 20px; height: 2px;
+}
+.plus-line.vertical {
+  width: 2px; height: 20px;
+}
+
+.cards-slider-container { width: 100%; overflow-x: auto; scrollbar-width: none; }
+.cards-slider-container::-webkit-scrollbar { display: none; }
+.cards-track { display: flex; gap: 15px; padding: 0 48px; }
+.card-item { width: 280px; height: auto; border-radius: 15px; flex-shrink: 0; object-fit: contain; }
+
+.history-section { padding: 0 48px; }
+.history-title { font-size: 24px; margin-bottom: 20px; line-height: 100%; }
+
+.trips-list { display: flex; flex-direction: column; gap: 20px; }
+.trip-card { border-bottom: 1px solid rgba(93, 97, 103, 0.3); padding-bottom: 15px; }
+.trip-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+.trip-date { font-size: 20px; }
+.trip-cost { font-size: 24px; }
+.trip-car-info { font-size: 18px; color: #5D6167; }
+
+.footer-nav {
+  position: absolute; bottom: calc(29px + env(safe-area-inset-bottom));
+  width: 100%; display: flex; justify-content: center;
+}
+.nav-bar {
+  background: #11151AE5; border-radius: 100px; 
+  padding: 0 20px; height: 52px; display: flex; gap: 40px; align-items: center;
+}
+.nav-icon { width: 50px; height: 50px; object-fit: contain; }
+</style>

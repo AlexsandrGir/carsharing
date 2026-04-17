@@ -1,0 +1,866 @@
+<template>
+  <div class="map-wrapper" @mousedown="handleMapClick">
+    
+    <transition name="fade">
+      <div v-if="isLoading" class="loading-screen">
+        <img src="@/assets/shark-drive.png" class="loading-logo" alt="Logo" />
+        <div class="spinner">
+          <div v-for="i in 8" :key="i" class="dot"></div>
+        </div>
+      </div>
+    </transition>
+
+    <div class="top-gradient-overlay"></div>
+    <div id="leaflet-map"></div>
+
+    <div class="top-nav" @click.stop>
+      <img src="@/assets/shark-drive.png" class="header-logo" alt="Shark" />
+      <div class="profile-icon" @click="goToProfile">
+        <img :src="userPhoto" alt="User" @error="onAvatarError" />
+      </div>
+    </div>
+
+    <div class="search-wrapper" @click.stop>
+      <div class="search-bar">
+        <img src="@/assets/heroicons-outline_search.png" class="search-icon-img" />
+        <input type="text" v-model="searchQuery" placeholder="Найти рядом" class="search-input" />
+      </div>
+    </div>
+
+    <div class="bottom-nav-container" @click.stop>
+      <div class="bottom-bar">
+        <div v-for="id in ['b1', 'b2', 'b3']" :key="id" class="nav-btn" @click="setActiveTab(id)">
+          <img :src="getNavIcon(id)" class="nav-icon-img" />
+        </div>
+      </div>
+    </div>
+
+    <transition name="sheet">
+      <div v-if="selectedCar" class="bottom-sheet-wrapper" :class="{ 'is-amg': checkIsAMG }" @mousedown.stop>
+        
+        <div class="sheet-glass-top">
+          <div class="sheet-handle" @click="closeSheet"></div>
+          <div class="model-name-box">{{ selectedModelDisplay }}</div>
+        </div>
+
+        <div class="sheet-content-bottom">
+          
+          <div class="info-group tariff-pos">
+            <div class="label-small label-tariff">Тариф:</div>
+            <div class="value-large">{{ carTariffName }}</div>
+            <div class="price-blue">{{ carPrice }}₽/мин</div>
+            <div class="sub-label">Ожидание – <span class="wait-price">{{ carWaitPrice }}₽/мин</span></div>
+          </div>
+
+          <template v-if="!isTripActive">
+            <div class="fuel-pos">
+              <div class="fuel-row">
+                <img src="@/assets/fuel-icon.png" class="fuel-icon-img" />
+                <span class="fuel-num">{{ carFuel }}</span>
+                <span class="fuel-unit">л</span>
+              </div>
+              <div class="fuel-total">/96 л</div>
+            </div>
+
+            <div class="specs-row">
+              <div class="spec-item">
+                <div class="spec-val">{{ carAcceleration }} <span class="unit-s">сек</span></div>
+                <div class="spec-lab">разгон до 100 км/ч</div>
+              </div>
+              <div class="spec-divider"></div>
+              <div class="spec-item">
+                <div class="spec-val">{{ carPower }} <span class="unit-s">л/с</span></div>
+                <div class="spec-lab">мощность</div>
+              </div>
+              <div class="spec-divider"></div>
+              <div class="spec-item">
+                <div class="spec-val">{{ carEngine }} <span class="unit-s">л</span></div>
+                <div class="spec-lab">двигатель</div>
+              </div>
+            </div>
+
+            <div class="production-year">
+              <span class="year-label">Год выпуска:</span>
+              <span class="year-value">{{ carYear }}</span>
+            </div>
+
+            <button class="btn-action" @click.stop="startTrip">В путь</button>
+          </template>
+
+          <template v-else>
+            <div class="trip-stats-pos">
+              <div class="trip-stat-block">
+                <div class="trip-val">{{ formattedTripTime }}</div>
+                <div class="trip-lab">Время в пути</div>
+              </div>
+
+              <div class="spec-divider"></div> 
+
+              <div class="trip-stat-block">
+                <div class="trip-val">{{ Math.ceil(currentTripCost) }} ₽</div>
+                <div class="trip-lab">Стоимость</div>
+              </div>
+            </div>
+
+            <div class="trip-actions-bottom">
+              <button class="btn-open-small" @click.stop="toggleLock">Открыть</button>
+              <button class="btn-finish-small" @click.stop="finishTrip">Завершить</button>
+            </div>
+          </template>
+        </div> <div class="car-anchor">
+          <div class="car-glow"></div>
+          <img :src="getCarImage(selectedCar.model)" class="car-main-img" />
+        </div>
+
+      </div> 
+    </transition>
+  </div>
+</template>
+
+<script>
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+
+import b1_off from '@/assets/b1_off.png'; import b1_on from '@/assets/b1_on.png';
+import b2_off from '@/assets/b2_off.png'; import b2_on from '@/assets/b2_on.png';
+import b3_off from '@/assets/b3_off.png'; import b3_on from '@/assets/b3_on.png';
+import car1 from '@/assets/car1.png';
+import car2 from '@/assets/car2.png';
+
+export default {
+  data() {
+    return {
+      isControlPanelVisible: false,
+      map: null,
+      cars: [],
+      selectedCar: null,
+      activeTab: 'b3',
+      searchQuery: '',
+      isLoading: true,
+      userPhoto: 'https://ui-avatars.com/api/?name=U&background=4DA3DE&color=fff',
+      apiUrl: 'https://k456td-8000.csb.app',
+      isTripActive: false,
+      tripSeconds: 0,
+      tripTimer: null,
+      currentTripCost: 0
+    };
+  },
+  mounted() {
+    this.initTelegramUser();
+    this.$nextTick(() => {
+      this.initMap();
+      this.fetchCars();
+    });
+  },
+  computed: {
+    checkIsAMG() {
+      return this.selectedCar?.model?.toLowerCase().includes('amg') || false;
+    },
+    selectedModelDisplay() {
+      return this.selectedCar?.model || '';
+    },
+    carPrice() { return this.selectedCar?.price_rent || 0; },
+    carWaitPrice() { return this.selectedCar?.price_wait || 0; },
+    carFuel() { return this.selectedCar?.fuel || 0; },
+    carYear() { return this.selectedCar?.year || '—'; },
+    carAcceleration() { return this.selectedCar?.acceleration || '0'; },
+    carPower() { return this.selectedCar?.power || '0'; },
+    carEngine() { return this.selectedCar?.engine_volume || '0'; },
+    carTariffName() {
+      return this.checkIsAMG ? 'Премиум' : 'Базовый';
+    }, 
+    formattedTripTime() {
+      const mins = Math.floor(this.tripSeconds / 60);
+      const secs = this.tripSeconds % 60;
+      return `${mins}:${secs.toString().padStart(2, '0')}`;
+    }
+  },
+  methods: {
+    vibrate(type = 'light') {
+      const tg = window.Telegram?.WebApp;
+      if (!tg?.HapticFeedback) return;
+      switch (type) {
+        case 'light': tg.HapticFeedback.impactOccurred('light'); break;
+        case 'medium': tg.HapticFeedback.impactOccurred('medium'); break;
+        case 'success': tg.HapticFeedback.notificationOccurred('success'); break;
+        case 'select': tg.HapticFeedback.selectionChanged(); break;
+      }
+    },
+    goToProfile() {
+      this.vibrate('light');
+      this.$router.push('/profile');
+    },
+    async initTelegramUser() {
+      const tg = window.Telegram?.WebApp;
+      if (tg?.initDataUnsafe?.user) {
+        const user = tg.initDataUnsafe.user;
+        const res = await fetch(`${this.apiUrl}/api/auth`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tg_id: user.id,
+            username: user.username || '',
+            first_name: user.first_name || 'Водитель',
+            balance: 0
+          })
+        });
+        if (res.ok) {
+          const userData = await res.json();
+          this.currentUser = userData;
+          this.userPhoto = user.photo_url || this.userPhoto;
+        }
+      }
+    },
+    initMap() {
+      this.map = L.map('leaflet-map', { zoomControl: false, attributionControl: false, tap: false }).setView([53.3498, 83.7836], 14);
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(this.map);
+    },
+    handleMapClick() { this.selectedCar = null; },
+    async fetchCars() {
+      const minDisplayTime = 2000;
+      const startTime = Date.now();
+      try {
+        const res = await fetch(`${this.apiUrl}/api/cars`);
+        this.cars = res.ok ? await res.json() : this.getMockData();
+      } catch (e) { 
+        this.cars = this.getMockData(); 
+      } finally {
+        this.renderMarkers();
+        const elapsed = Date.now() - startTime;
+        setTimeout(() => { this.isLoading = false; }, Math.max(0, minDisplayTime - elapsed));
+      }
+    },
+    renderMarkers() {
+      if (!this.map) return;
+      this.cars.forEach(car => {
+        const isAMG = car.model.toLowerCase().includes('amg');
+        const modelDisplay = car.model.replace('Mercedes-Benz ', '');
+        const icon = L.divIcon({
+          className: 'custom-div-icon',
+          html: `<div class="car-marker ${isAMG ? 'is-amg' : ''}">
+                   <div class="marker-circle"><div class="marker-dot"></div></div>
+                   <div class="marker-text">
+                     <span class="brand-line">Mercedes-Benz</span><br>
+                     <span class="model-line">${modelDisplay}</span>
+                   </div>
+                 </div>`,
+          iconAnchor: [17, 17] 
+        });
+        const marker = L.marker([car.lat, car.lng], { icon }).addTo(this.map);
+        marker.on('click', (e) => {
+          L.DomEvent.stop(e); 
+          this.vibrate('select');
+          this.selectedCar = car;
+          this.map.flyTo([car.lat, car.lng], 16);
+        });
+      });
+    },
+    setActiveTab(id) {
+      if (this.activeTab !== id) {
+        this.vibrate('light');
+        this.activeTab = id;
+      }
+    },
+    getNavIcon(id) {
+      const icons = { b1: { off: b1_off, on: b1_on }, b2: { off: b2_off, on: b2_on }, b3: { off: b3_off, on: b3_on } };
+      return this.activeTab === id ? icons[id].on : icons[id].off;
+    },
+    getCarImage(m) { 
+      if (!m) return car1;
+      return m.toLowerCase().includes('amg') ? car2 : car1; 
+    },
+    getMockData() {
+      return [
+        { id: 1, model: "G-63 AMG", lat: 53.3498, lng: 83.7836 },
+        { id: 2, model: "E-Class", lat: 53.3550, lng: 83.7700 }
+      ];
+    },
+    onAvatarError() { this.userPhoto = 'https://ui-avatars.com/api/?name=U&background=4DA3DE&color=fff'; },
+    closeSheet() {
+      this.vibrate('light');
+      this.selectedCar = null;
+    },
+    async startTrip() {
+      if (!this.selectedCar) return;
+      this.vibrate('success');
+      this.isTripActive = true;
+      this.tripSeconds = 0;
+      this.currentTripCost = 0;
+      const pricePerMin = this.selectedCar.price_rent; 
+      const pricePerSec = pricePerMin / 60;
+      if (this.tripTimer) clearInterval(this.tripTimer);
+      this.tripTimer = setInterval(() => {
+        this.tripSeconds++;
+        this.currentTripCost += pricePerSec;
+      }, 1000);
+    },
+    async finishTrip() {
+      this.vibrate('medium');
+      clearInterval(this.tripTimer);
+      this.isTripActive = false;
+      this.selectedCar = null;
+    },
+    toggleLock() {
+      this.vibrate('light');
+      // ПЕРЕХОД НА НОВУЮ СТРАНИЦУ
+      this.$router.push({
+        name: 'unlock',
+        query: { model: this.selectedCar.model }
+      });
+    }
+  } // Конец методов
+}; // Конец export default
+</script>
+
+<style scoped>
+  /* Анимация исчезновения лоадера */
+.loading-screen {
+  position: fixed;
+  inset: 0;
+  background: #191C21; /* Темный фон из макета */
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  justify-content: center; /* Центрируем содержимое по вертикали */
+  align-items: center;     /* Центрируем содержимое по горизонтали */
+}
+
+.loading-logo {
+  width: 200px; /* Размер подобран под пропорции макета */
+  height: auto;
+  margin-bottom: 40px; /* Отступ между логотипом и спиннером */
+  object-fit: contain;
+}
+
+.spinner {
+  position: relative;
+  width: 32px; /* Размер спиннера как на картинке */
+  height: 32px;
+}
+
+.dot {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  animation: spin 1.2s linear infinite;
+}
+
+.dot::before {
+  content: '';
+  display: block;
+  width: 4px; /* Размер маленьких точек */
+  height: 4px;
+  background-color: #FFFFFF; /* Белые точки как в макете */
+  border-radius: 50%;
+  margin: 0 auto;
+}
+
+/* Расстановка точек по кругу */
+.dot:nth-child(1) { transform: rotate(0deg); animation-delay: -1.1s; }
+.dot:nth-child(2) { transform: rotate(45deg); animation-delay: -1.0s; }
+.dot:nth-child(3) { transform: rotate(90deg); animation-delay: -0.9s; }
+.dot:nth-child(4) { transform: rotate(135deg); animation-delay: -0.8s; }
+.dot:nth-child(5) { transform: rotate(180deg); animation-delay: -0.7s; }
+.dot:nth-child(6) { transform: rotate(225deg); animation-delay: -0.6s; }
+.dot:nth-child(7) { transform: rotate(270deg); animation-delay: -0.5s; }
+.dot:nth-child(8) { transform: rotate(315deg); animation-delay: -0.4s; }
+
+@keyframes spin {
+  100% { transform: rotate(360deg); }
+}
+
+/* Анимация исчезновения всего экрана */
+.fade-leave-active {
+  transition: opacity 0.5s ease;
+}
+.fade-leave-to {
+  opacity: 0;
+}
+
+.map-wrapper { width: 100vw; height: 100dvh; position: relative; background: #111; overflow: hidden; font-family: 'Montserrat', sans-serif; }
+#leaflet-map { position: absolute; inset: 0; z-index: 1; }
+
+/* Навигация сверху */
+.top-gradient-overlay { position: absolute; top: 0; width: 100%; height: 180px; background: linear-gradient(180deg, #11151A 0%, rgba(17, 21, 26, 0) 100%); z-index: 5; pointer-events: none; }
+.top-nav { position: absolute; top: 20px; left: 25px; right: 25px; z-index: 10; display: flex; justify-content: space-between; align-items: center; }
+.header-logo { width: 85px; opacity: 0.8; }
+.profile-icon { width: 42px; height: 42px; border-radius: 50%; border: 2px solid #fff; overflow: hidden; background: #222; }
+.profile-icon img { width: 100%; height: 100%; object-fit: cover; }
+
+/* Поиск */
+.search-wrapper { position: absolute; top: 75px; left: 50%; transform: translateX(-50%); z-index: 10; }
+.search-bar { 
+  width: 340px; height: 42px; background: #11151ACC; border: 2px solid #121316; 
+  border-radius: 30px; backdrop-filter: blur(10px); display: flex; align-items: center; padding: 0 18px; box-sizing: border-box;
+}
+.search-input { 
+  background: none; border: none; width: 100%; text-align: right; outline: none;
+  font-family: 'Montserrat', sans-serif; font-weight: 700; font-size: 16.81px; line-height: 80%; color: #545659;
+}
+
+/* Метки на карте */
+:deep(.custom-div-icon) { background: none !important; border: none !important; }
+:deep(.car-marker) { display: flex; align-items: center; white-space: nowrap; }
+:deep(.marker-circle) {
+  width: 34px; height: 34px; min-width: 34px;
+  background: #2FB8FF; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 0 10px rgba(0,0,0,0.5);
+}
+:deep(.is-amg .marker-circle) { background: linear-gradient(180deg, #34BBFE 0%, #9BEAD9 100%); }
+:deep(.marker-dot) { width: 26px; height: 26px; background: #11151A; border-radius: 50%; }
+:deep(.marker-text) {
+  margin-left: 10px; color: white;
+  font-family: 'Montserrat', sans-serif; font-weight: 400; font-size: 12px; line-height: 1.2;
+  text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+}
+:deep(.brand-line) { font-size: 10px; opacity: 0.8; }
+:deep(.model-line) { font-size: 13px; font-weight: 500; }
+
+/* НИЖНЯЯ ПАНЕЛЬ (ТВОИ ТТХ) */
+.bottom-nav-container { 
+  position: absolute; 
+  bottom: calc(29px + env(safe-area-inset-bottom)); 
+  width: 100%; 
+  display: flex; 
+  justify-content: center; 
+  z-index: 1000; 
+  pointer-events: none; 
+}
+
+.bottom-bar { 
+  width: max-content; 
+  height: 52px; /* Чуть уменьшили высоту панели под кнопки 42px */
+  background: #11151AE5; 
+  border-radius: 100px; 
+  backdrop-filter: blur(5px);
+  display: flex; 
+  align-items: center; 
+  gap: 40px; 
+  padding: 0 20px; /* Боковые отступы для баланса */
+  box-sizing: border-box;
+  pointer-events: auto;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+}
+
+.nav-btn {
+  /* РАЗМЕР КАК У АВАТАРКИ: 42x42 */
+  width: 52px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-radius: 50%;
+  transition: transform 0.1s ease;
+}
+
+.nav-btn:active {
+  transform: scale(0.9);
+}
+
+.nav-icon-img { 
+  width: 50px; /* Иконка внутри кнопки */
+  height: 50px; 
+  object-fit: contain; 
+}
+
+/* 1. ГЕОМЕТРИЯ КОНТЕЙНЕРА */
+.bottom-sheet-wrapper {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 440px;
+  height: 555px;
+  z-index: 2000;
+  pointer-events: none;
+}
+
+/* 2. ВЕРХНЯЯ ЧАСТЬ (440x555) */
+.sheet-glass-top {
+  position: absolute;
+  top: 0;
+  width: 100%;
+  height: 555px;
+  background: #FFFFFFCC;
+  backdrop-filter: blur(4px);
+  border-radius: 35px 35px 0 0;
+  z-index: 10; /* Базовый слой */
+  pointer-events: auto;
+}
+
+/* AMG: Черная шторка и тень */
+.is-amg .sheet-glass-top {
+  background: #000000 !important;
+  backdrop-filter: blur(4px) !important;
+  box-shadow: 0px 0px 40px 0px #2FB8FF80;
+}
+
+/* НИЖНЯЯ ЧАСТЬ (Растянута до конца экрана) */
+.sheet-content-bottom {
+  position: absolute;
+  top: 118px;
+  bottom: 0;
+  width: 100%;
+  background: #191C21;
+  border-radius: 35px 35px 0 0;
+  z-index: 20; /* Поверх стекла */
+  pointer-events: auto;
+  overflow: visible; /* ВАЖНО: разрешаем вылет элементов */
+}
+
+/* ТЕКСТ МОДЕЛИ */
+.model-name-box {
+  position: absolute;
+  width: 191px;
+  height: 58px;
+  top: 28px;
+  left: 47px;
+  
+  /* Типографика по ТЗ */
+  font-family: 'Montserrat', sans-serif;
+  font-weight: 700; /* Bold */
+  font-size: 24px;
+  line-height: 100%;
+  letter-spacing: 0px;
+  vertical-align: middle;
+  color: #13151A;
+  
+  display: flex;
+  align-items: center; /* Центрирование текста по вертикали внутри 58px */
+  opacity: 1;
+}
+
+.is-amg .model-name-box {
+  color: #FFFFFF !important;
+}
+
+/* 5. ПОЗИЦИОНИРОВАНИЕ ТЕКСТА (Тариф) */
+.tariff-pos { 
+  position: absolute; 
+  top: 48px; 
+  left: 48px; 
+  z-index: 10; /* ДОБАВЛЕНО: выше чем car-anchor */
+}
+.label-small { font-size: 16px; color: #888; margin-bottom: 2px; }
+.value-large { font-family: 'Gros Ventre'; font-size: 30px; color: #FFF; }
+.price-blue { font-family: 'Gros Ventre'; font-size: 20px; color: #4DA3DE; margin-top: 10px; }
+.sub-label {
+  font-family: 'Montserrat', sans-serif;
+  font-weight: 400;
+  font-size: 12px; /* Уменьшено, чтобы соответствовать стилю */
+  line-height: 18px;
+  color: #2FB8FF;
+  text-transform: uppercase;
+}
+
+/* 6. ТОПЛИВО */
+.fuel-pos { position: absolute; top: 103px; left: 312px; }
+.fuel-row { display: flex; align-items: baseline; }
+.fuel-icon-img { width: 16px; margin-right: 8px; }
+.fuel-num { font-size: 34px; font-weight: 700; color: #FFF; }
+.fuel-unit { font-size: 18px; color: #FFF; margin-left: 4px; }
+.fuel-total { font-size: 18px; color: #2FB8FF; margin-left: 24px; margin-top: -5px; }
+
+/* 7. МАШИНА И СВЕЧЕНИЕ (ОБЫЧНАЯ) */
+.car-anchor {
+  position: absolute;
+  width: 256px;
+  height: 156px;
+  /* Значение 40px поднимет машину так, что она будет 
+     сильно заходить на верхнюю панель */
+  top: 51px; 
+  left: 173px;
+  z-index: 1000; /* ГАРАНТИРУЕМ: Машина выше всех слоев */
+  pointer-events: none;
+}
+
+.car-main-img {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  z-index: 1001; /* Поверх своего glow */
+}
+
+/* Свечение под машиной */
+.car-glow {
+  position: absolute;
+  width: 320px;
+  height: 60px;
+  top: 112px;
+  left: -32px;
+  background: radial-gradient(50% 50% at 50% 50%, rgba(47, 184, 255, 0.35) 0%, rgba(47, 184, 255, 0) 100%);
+  filter: blur(10px);
+  z-index: -1;
+}
+
+/* 5. СВЕЧЕНИЕ ПОД AMG МАШИНОЙ */
+.is-amg .car-glow {
+  top: 102px;   /* Опустили еще ниже (было 95 + коррекция) */
+  left: -35px; 
+  background: radial-gradient(50% 50% at 50% 50%, rgba(47, 184, 255, 0.35) 0%, rgba(158, 236, 217, 0) 100%);
+}
+
+/* ГОД ВЫПУСКА */
+.production-year {
+  position: absolute;
+  top: 305px;
+  left: 48px;
+  display: flex;
+  align-items: center;
+}
+
+.year-label, .year-value {
+  font-family: 'Montserrat', sans-serif;
+  font-weight: 400; /* Regular */
+  font-size: 16px;
+  line-height: 18px;
+  letter-spacing: 0px;
+  vertical-align: middle;
+  color: #FFFFFF;
+}
+
+.year-value {
+  margin-left: 6px;
+  font-family: 'Gros Ventre', sans-serif;
+  font-weight: 600; /* Semibold */
+  font-size: 16px;
+  line-height: 100%;
+  color: #FFFFFF;
+}
+/* ХАРАКТЕРИСТИКИ */
+.specs-row {
+  position: absolute;
+  top: 230px;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  padding: 0 15px; /* Немного уменьшил поля, чтобы текст влез в одну строку */
+  box-sizing: border-box;
+}
+.spec-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center; /* Центрируем и значение, и подпись */
+  flex: 1;
+}
+.spec-val { font-family: 'Gros Ventre'; font-size: 28px; color: #FFFFFF; }
+.unit-s { font-size: 14px; vertical-align: baseline; margin-left: 2px; }
+.spec-lab {
+  font-family: 'Montserrat', sans-serif;
+  font-weight: 400; /* Regular */
+  font-size: 11px;
+  line-height: 14px;
+  letter-spacing: -0.2px;
+  text-align: center;
+  text-transform: uppercase; /* Все заглавные */
+  color: #2FB8FF;
+  margin-top: 4px;
+}
+.spec-divider { 
+  width: 3px; /* ИЗМЕНЕНО: было 1px */
+  height: 35px; 
+  background: #FFFFFF; 
+  margin-top: 5px; 
+  border-radius: 1px; /* Немного скруглим для мягкости */
+}
+
+/* ГОД ВЫПУСКА (Под характеристиками) */
+.production-year {
+  position: absolute;
+  top: 305px;
+  left: 48px;
+}
+
+/* РУЧКА (Handle) */
+.sheet-handle {
+  position: absolute;
+  width: 100px;
+  height: 4px;
+  top: 18px;
+  left: 170px;
+  border-radius: 10px;
+  background: #2A2D32;
+  cursor: pointer;
+}
+.is-amg .sheet-handle { background: #FFFFFF !important; }
+
+/* КНОПКА */
+.btn-action {
+  position: absolute;
+  width: 151px;
+  height: 42px;
+  top: 345px;
+  left: 144px;
+  background: #4DA3DE;
+  border-radius: 31px;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  
+  /* Новый шрифт по ТЗ */
+  color: #FFFFFF;
+  font-family: 'Gros Ventre';
+  font-weight: 600;
+  font-size: 22px;
+  line-height: 80%;
+}
+/* Слово "Тариф" белым цветом */
+.label-tariff {
+  color: #FFFFFF !important;
+  opacity: 1;
+}
+.fade-enter-active, .fade-leave-active {
+  transition: opacity 0.5s ease;
+}
+.fade-enter-from, .fade-leave-to {
+  opacity: 0;
+}
+/* АНИМАЦИЯ */
+.sheet-enter-active, .sheet-leave-active { transition: transform 0.3s ease; }
+.sheet-enter-from, .sheet-leave-to { transform: translate(-50%, 100%); }
+/* --- СТИЛИ ПОЕЗДКИ --- */
+
+
+.trip-val {
+  font-family: 'Gros Ventre', sans-serif;
+  font-weight: 600;
+  font-size: 30px;
+  line-height: 100%;
+  color: #FFFFFF;
+}
+
+.trip-lab {
+  font-family: 'Montserrat', sans-serif;
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 18px;
+  color: #FFFFFF;
+  margin-top: 2px;
+}
+
+
+
+
+/* Кнопки управления */
+.trip-actions {
+  position: absolute;
+  top: 227px; /* 345px - 118px */
+  left: 0;
+  width: 100%;
+  display: flex;
+  padding: 0 47px;
+  box-sizing: border-box;
+  justify-content: space-between;
+}
+
+/* Позиционирование статов поездки на уровне характеристик (разгона) */
+.trip-stats-pos {
+  position: absolute;
+  top: 230px; /* Та же высота, что у specs-row */
+  width: 100%;
+  display: flex;
+  justify-content: space-evenly;
+  align-items: center;
+  padding: 0 30px;
+  box-sizing: border-box;
+}
+
+.trip-stats-pos .trip-stat-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+/* Кнопки управления на уровне кнопки "В путь" */
+.trip-actions-bottom {
+  position: absolute;
+  top: 345px; /* Та же высота, что у btn-action */
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  gap: 15px; /* Расстояние между кнопками */
+  padding: 0 40px;
+  box-sizing: border-box;
+}
+
+.btn-open-small, .btn-finish-small {
+  width: 160px;
+  height: 42px;
+  border-radius: 31px;
+  font-family: 'Gros Ventre', sans-serif;
+  font-weight: 600;
+  font-size: 18px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+}
+
+.btn-open-small {
+  background: #4DA3DE;
+  color: #FFFFFF;
+}
+
+.btn-finish-small {
+  background: transparent;
+  border: 2px solid #5D6167;
+  color: #FFFFFF;
+}
+
+/* Основной контейнер статов поездки - встает точно на место specs-row */
+.trip-stats-pos {
+  position: absolute;
+  top: 230px; /* Совпадает с .specs-row */
+  width: 100%;
+  display: flex;
+  justify-content: space-around; /* Распределяем как колонки характеристик */
+  align-items: center;
+  padding: 0 40px;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+/* Стили текста внутри блоков поездки */
+.trip-stat-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  flex: 1;
+}
+
+.trip-val {
+  font-family: 'Gros Ventre', sans-serif;
+  font-weight: 600;
+  font-size: 28px; /* Такой же размер, как у .spec-val */
+  line-height: 100%;
+  color: #FFFFFF;
+}
+
+.trip-lab {
+  font-family: 'Montserrat', sans-serif;
+  font-weight: 400;
+  font-size: 11px; /* Такой же размер, как у .spec-lab */
+  text-transform: uppercase;
+  color: #2FB8FF;
+  margin-top: 4px;
+}
+
+/* Кнопки на уровне .btn-action */
+.trip-actions-bottom {
+  position: absolute;
+  top: 345px; 
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  gap: 15px;
+  padding: 0 47px;
+  box-sizing: border-box;
+}
+</style>

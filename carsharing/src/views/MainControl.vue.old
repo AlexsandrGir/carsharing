@@ -1,0 +1,293 @@
+<template>
+  <div class="control-container">
+    <header class="header">
+      <img src="@/assets/shark-drive.png" class="logo-shark" />
+      <div class="profile-icon" @click="goToProfile">
+        <img :src="userPhoto" @error="onAvatarError" alt="User" />
+      </div>
+    </header>
+
+    <main class="main-content">
+      <div class="car-section">
+        <img :src="currentCarImage" class="main-car" />
+      </div>
+
+      <div class="car-info">
+        <div class="model-text">
+          <div class="brand-name">{{ carBrand }}</div>
+          <div class="model-name">{{ carModelOnly }}</div>
+        </div>
+        <div class="plate-number-clean">{{ plateNumber }}</div>
+      </div>
+
+      <div class="action-buttons-row">
+        <div class="btn-wrapper">
+          <img :src="isLocked ? lockOn : lockOff" class="action-img-btn" @click="toggleLock" />
+        </div>
+        <div class="btn-wrapper">
+          <img :src="isTrunkOpen ? bagageOn : bagageOff" class="action-img-btn" @click="isTrunkOpen = !isTrunkOpen" />
+        </div>
+        <div class="btn-wrapper">
+          <img :src="timepanelOff" class="action-img-btn" @click="goBackWithSheet" />
+        </div>
+      </div>
+
+      <div class="main-layout-card">
+        <div class="card-content-grid">
+          <div class="left-column">
+            <img :src="toggles.b4 ? b4_on : b4_off" class="rect-img-btn" @click="toggles.b4 = !toggles.b4" />
+            <img :src="toggles.b5 ? b5_on : b5_off" class="rect-img-btn" @click="toggles.b5 = !toggles.b5" />
+            <img :src="toggles.b6 ? b6_on : b6_off" class="rect-img-btn" @click="toggles.b6 = !toggles.b6" />
+          </div>
+
+          <div class="right-column">
+            <div class="info-block time-block">
+              <span class="label-blue uppercase label-small-text">время в пути</span>
+              <span class="value-large font-gros">{{ formattedTime }}</span>
+            </div>
+            <div class="info-block fuel-block">
+              <div class="fuel-header">
+                <img src="@/assets/fuel-icon.png" class="fuel-icon" />
+                <div class="fuel-amount">
+                  <span class="value-large font-gros">{{ currentFuel }}</span>
+                  <span class="unit-small">л</span>
+                  <span class="label-blue">/{{ maxFuel }} л</span>
+                </div>
+              </div>
+              <div class="fuel-progress-bg">
+                <div class="fuel-progress-fill" :style="{ width: fuelPercentage + '%' }"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="widgets-row">
+          <div class="widget-bell-container" @click="haptic('medium')">
+             <img src="@/assets/bell.png" class="bell-img-btn" />
+          </div>
+
+          <div class="widget-temp" @touchstart="handleTouchStart" @touchmove="handleTouchMove">
+            <div class="temp-main"><span class="font-gros">{{ interiorTemp }}</span><span class="deg">°C</span></div>
+            <div class="temp-sub">
+              <span class="label-blue">+13°C</span>
+              <span class="sub-text">за окном</span>
+            </div>
+          </div>
+
+          <div class="widget-nav-container" @click="haptic('light')">
+            <img src="@/assets/navigator.png" class="nav-img-btn" />
+          </div>
+        </div>
+
+        <div class="footer-nav-wrapper">
+          <div class="card-footer-actions">
+            <img :src="activeTab === 'b1' ? b1_on : b1_off" class="nav-img-footer" @click="activeTab = 'b1'" />
+            <img :src="activeTab === 'b2' ? b2_on : b2_off" class="nav-img-footer" @click="activeTab = 'b2'" />
+            <img :src="activeTab === 'b3' ? b3_on : b3_off" class="nav-img-footer" @click="goToMap" />
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
+
+// Ассеты
+import car1 from '@/assets/car1.png'; import car2 from '@/assets/car2.png'
+import lockOn from '@/assets/lock_on.png'; import lockOff from '@/assets/lock_off.png'
+import bagageOn from '@/assets/bagage_on.png'; import bagageOff from '@/assets/bagage_off.png'
+import timepanelOff from '@/assets/timepanel_off.png'
+import b1_off from '@/assets/b1_off.png'; import b1_on from '@/assets/b1_on.png'
+import b2_off from '@/assets/b2_off.png'; import b2_on from '@/assets/b2_on.png'
+import b3_off from '@/assets/b3_off.png'; import b3_on from '@/assets/b3_on.png'
+import b4_off from '@/assets/b4_off.png'; import b4_on from '@/assets/b4_on.png'
+import b5_off from '@/assets/b5_off.png'; import b5_on from '@/assets/b5_on.png'
+import b6_off from '@/assets/b6_off.png'; import b6_on from '@/assets/b6_on.png'
+
+const router = useRouter()
+const route = useRoute()
+
+const fullCarName = ref(route.query.model || 'Mercedes-Benz G-63 AMG') 
+const plateNumber = ref('A 777 AA 77')
+const currentFuel = ref(Number(route.query.fuel) || 70) 
+const maxFuel = ref(96)
+const interiorTemp = ref(23)
+
+// Логика прокрутки температуры
+let startY = 0
+const handleTouchStart = (e) => { startY = e.touches[0].clientY }
+const handleTouchMove = (e) => {
+  const currentY = e.touches[0].clientY
+  const diff = startY - currentY
+  if (Math.abs(diff) > 20) { // Чувствительность
+    if (diff > 0 && interiorTemp.value < 32) interiorTemp.value++
+    else if (diff < 0 && interiorTemp.value > 16) interiorTemp.value--
+    startY = currentY
+    haptic('light')
+  }
+}
+
+const isLocked = ref(false)
+const isTrunkOpen = ref(false)
+const activeTab = ref('b2')
+const toggles = ref({ b4: false, b5: false, b6: false })
+const userPhoto = ref('https://ui-avatars.com/api/?name=U&background=4DA3DE&color=fff')
+
+const startTime = ref(Number(route.query.startTime) || Date.now())
+const elapsedSeconds = ref(0)
+let timer = null
+
+const carBrand = computed(() => fullCarName.value.split(' ')[0])
+const carModelOnly = computed(() => fullCarName.value.split(' ').slice(1).join(' '))
+const currentCarImage = computed(() => fullCarName.value.toLowerCase().includes('amg') ? car2 : car1)
+const fuelPercentage = computed(() => (currentFuel.value / maxFuel.value) * 100)
+
+const formattedTime = computed(() => {
+  const diff = Math.floor((Date.now() - startTime.value) / 1000)
+  const m = Math.floor(diff / 60)
+  const s = diff % 60
+  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
+})
+
+onMounted(() => {
+  const tg = window.Telegram?.WebApp
+  tg?.ready()
+  if (tg?.initDataUnsafe?.user?.photo_url) userPhoto.value = tg.initDataUnsafe.user.photo_url
+  timer = setInterval(() => { elapsedSeconds.value++ }, 1000)
+})
+
+onUnmounted(() => clearInterval(timer))
+
+const haptic = (type) => window.Telegram?.WebApp?.HapticFeedback?.impactOccurred(type)
+const toggleLock = () => { isLocked.value = !isLocked.value; haptic('medium') }
+const goToProfile = () => { haptic('light'); router.push('/profile') }
+const goToMap = () => router.push({ path: '/', query: { startTime: startTime.value } })
+const goBackWithSheet = () => router.push({ path: '/', query: { openSheet: 'true', startTime: startTime.value } })
+const onAvatarError = () => { userPhoto.value = 'https://ui-avatars.com/api/?name=U&background=4DA3DE&color=fff' }
+</script>
+
+<style scoped>
+.control-container {
+  width: 100vw; height: 100dvh; background: #191C21;
+  display: flex; flex-direction: column; overflow: hidden; color: #FFFFFF;
+}
+
+.font-gros { font-family: 'Gros Ventre', sans-serif; font-weight: 600; }
+.label-blue { color: #2FB8FF; }
+.uppercase { text-transform: uppercase; }
+
+/* Header */
+.header { padding: calc(10px + env(safe-area-inset-top)) 20px 5px; display: flex; justify-content: space-between; align-items: center; }
+.logo-shark { width: 80px; opacity: 0.5; }
+.profile-icon { width: 38px; height: 38px; border-radius: 50%; border: 1px solid #FFFFFF; overflow: hidden; }
+.profile-icon img { width: 100%; height: 100%; object-fit: cover; }
+
+/* Content */
+.main-content { flex: 1; display: flex; flex-direction: column; padding: 0 16px; overflow: hidden; }
+.car-section { display: flex; justify-content: center; margin-bottom: 2px; flex-shrink: 1; }
+.main-car { width: 85%; max-height: 22vh; object-fit: contain; }
+
+.car-info { display: flex; justify-content: space-between; align-items: flex-end; padding: 0 10px; margin-bottom: 15px; }
+.brand-name, .model-name { font-size: clamp(20px, 6vw, 26px); font-weight: 500; line-height: 1; }
+.plate-number-clean { font-size: 16px; color: #5D6167; font-weight: 600; }
+
+.action-buttons-row { display: flex; justify-content: center; gap: 5vw; margin-bottom: 15px; }
+.btn-wrapper { width: 13vw; max-width: 52px; aspect-ratio: 1/1; }
+.action-img-btn { width: 100%; height: 100%; object-fit: contain; cursor: pointer; }
+
+/* Card */
+.main-layout-card {
+  background: #12151B;
+  border-radius: 30px 30px 0 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 15px;
+  overflow: hidden;
+
+  /* Тот самый толстый градиентный Border */
+  border: 4px solid transparent;
+  background-clip: padding-box, border-box;
+  background-origin: padding-box, border-box;
+  background-image: 
+    linear-gradient(#12151B, #12151B), 
+    linear-gradient(314.15deg, #161719 0.84%, #2A2D32 101.52%);
+}
+.card-content-grid { display: flex; gap: 10px; }
+.left-column { display: flex; flex-direction: column; gap: 8px; width: 25%; }
+.rect-img-btn { width: 100%; aspect-ratio: 94/52; object-fit: contain; cursor: pointer; }
+
+.right-column { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.info-block { background: #191C21; border-radius: 12px; padding: 10px; display: flex; flex-direction: column; justify-content: center; }
+.label-small-text { font-size: 10px; }
+.value-large { font-size: clamp(22px, 5vw, 30px); line-height: 1; }
+
+.fuel-progress-bg { width: 100%; height: 6px; background: #262A31; border-radius: 4px; overflow: hidden; margin-top: 5px; }
+.fuel-progress-fill { height: 100%; background: #2FB8FF; border-radius: 4px; }
+
+/* Widgets */
+.widgets-row { display: flex; gap: 8px; height: clamp(60px, 12vh, 85px); }
+.widget-bell-container { width: 15%; max-width: 60px; display: flex; align-items: center; justify-content: center; }
+.bell-img-btn { width: 100%; height: 100%; object-fit: contain; }
+
+.widget-temp {
+  flex: 1; background: #191C21; border-radius: 12px; padding: 10px;
+  display: flex; flex-direction: column; justify-content: center;
+  touch-action: none; /* Чтобы свайп не скроллил страницу */
+}
+.temp-main { font-size: clamp(24px, 6vw, 32px); line-height: 1; }
+.temp-sub { font-size: 10px; }
+
+.widget-nav-container { width: 22%; max-width: 85px; display: flex; align-items: center; justify-content: center; }
+.nav-img-btn { width: 100%; height: 100%; object-fit: contain; }
+
+/* ИСПРАВЛЕННЫЙ FOOTER ПО ФИГМЕ */
+.footer-nav-wrapper {
+  margin-top: auto;
+  display: flex;
+  justify-content: center;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  z-index: 100;
+}
+.card-footer-actions {
+  width: 320px;
+  height: 70px;
+  /* Эффект прозрачного фона с блюром */
+  background: #11151AE5;
+  backdrop-filter: blur(2px);
+  
+  /* Скругление */
+  border-radius: 100px;
+  
+  /* Градиентный бордер 4px */
+  border: 4px solid transparent;
+  background-clip: padding-box, border-box;
+  background-origin: padding-box, border-box;
+  background-image: 
+    linear-gradient(#11151A, #11151A), 
+    linear-gradient(314.15deg, #161719 0.84%, #2A2D32 101.52%);
+
+  /* Центрирование иконок внутри */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 40px; 
+  padding: 10px;
+  box-sizing: border-box;
+}
+
+.nav-img-footer {
+  width: 50px;
+  height: 50px;
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+
+.nav-img-footer:active {
+  transform: scale(0.9);
+}
+</style>
